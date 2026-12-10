@@ -1,0 +1,70 @@
+name: release
+
+# Lane 2: the release path. One merge to main = one run = one image,
+# promoted through dev -> qa -> prod. qa and prod are GitHub Environments
+# with "Required reviewers", so each run pauses there until approved.
+run-name: "main ${{ github.sha }} - ${{ github.event.head_commit.message }}"
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      image: ${{ steps.meta.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: meta
+        run: |
+          echo "tag=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          echo "image=${REGISTRY}/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push (once, tagged with commit SHA)
+        run: |
+          IMG="${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}"
+          docker build --build-arg APP_VERSION="${{ steps.meta.outputs.tag }}" -t "$IMG" .
+          docker push "$IMG"
+
+  deploy-dev:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: dev            # no reviewers: auto-deploys
+    steps:
+      - name: Deploy to dev
+        run: |
+          echo "### Deployed to dev: \`${{ needs.build.outputs.tag }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "(PoC) would deploy ${{ needs.build.outputs.image }}:${{ needs.build.outputs.tag }} to dev"
+
+  deploy-qa:
+    needs: [build, deploy-dev]
+    runs-on: ubuntu-latest
+    environment: qa             # Required reviewers: waits for approval
+    steps:
+      - name: Deploy to qa
+        run: |
+          echo "### Deployed to qa: \`${{ needs.build.outputs.tag }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "(PoC) would deploy ${{ needs.build.outputs.image }}:${{ needs.build.outputs.tag }} to qa"
+
+  deploy-prod:
+    needs: [build, deploy-qa]
+    runs-on: ubuntu-latest
+    environment: prod           # Required reviewers: waits for approval
+    steps:
+      - name: Deploy to prod
+        run: |
+          echo "### Deployed to prod: \`${{ needs.build.outputs.tag }}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "(PoC) would deploy ${{ needs.build.outputs.image }}:${{ needs.build.outputs.tag }} to prod"

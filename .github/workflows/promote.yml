@@ -1,0 +1,41 @@
+name: promote
+
+# Manual promotion or rollback of an ALREADY BUILT image to qa or prod.
+# Use it to send a specific older commit, or to roll back. Still needs
+# the target environment's reviewer approval.
+run-name: "promote ${{ inputs.sha }} to ${{ inputs.target }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: "Short commit SHA (image tag) to deploy"
+        required: true
+      target:
+        description: "Target environment"
+        type: choice
+        options: [qa, prod]
+        required: true
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.target }}   # approval gate of that environment
+    steps:
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Check the image exists
+        run: |
+          IMG="ghcr.io/${GITHUB_REPOSITORY,,}:${{ inputs.sha }}"
+          docker manifest inspect "$IMG" > /dev/null || { echo "::error::Image $IMG not found"; exit 1; }
+      - name: Deploy
+        run: |
+          echo "### Promoted \`${{ inputs.sha }}\` to ${{ inputs.target }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "(PoC) would deploy ghcr.io/${GITHUB_REPOSITORY,,}:${{ inputs.sha }} to ${{ inputs.target }}"

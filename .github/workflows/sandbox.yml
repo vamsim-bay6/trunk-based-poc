@@ -1,0 +1,28 @@
+name: sandbox
+
+# Lane 1: engineers push any branch ending in _test and it deploys to the
+# shared "sandbox" environment. No PR, no approval. Never promoted.
+on:
+  push:
+    branches:
+      - "**_test"
+
+concurrency:
+  group: deploy-sandbox          # one sandbox deploy at a time
+  cancel-in-progress: false
+
+jobs:
+  deploy-sandbox:
+    runs-on: ubuntu-latest
+    environment: sandbox         # no reviewers configured
+    steps:
+      - uses: actions/checkout@v4
+      - name: Deploy to sandbox
+        run: |
+          SHA="${GITHUB_SHA::7}"
+          echo "### Sandbox deploy" >> "$GITHUB_STEP_SUMMARY"
+          echo "- branch: \`${GITHUB_REF_NAME}\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- commit: \`$SHA\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "- pushed by: ${GITHUB_ACTOR}" >> "$GITHUB_STEP_SUMMARY"
+          # Real project: build image and update the dev ECS service here.
+          echo "(PoC) would deploy $SHA from ${GITHUB_REF_NAME} to sandbox"
